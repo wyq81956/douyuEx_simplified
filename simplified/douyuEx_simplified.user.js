@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DouyuEX精简版
 // @namespace    douyuex-simplified
-// @version      1.5.10
+// @version      1.5.11
 // @updateURL    https://github.com/wyq81956/douyuEx_simplified/releases/latest/download/douyuEx_simplified.user.js
 // @downloadURL  https://github.com/wyq81956/douyuEx_simplified/releases/latest/download/douyuEx_simplified.user.js
 // @description  自动网页全屏、最高画质、简洁模式；屏蔽刀塔助手、调整弹幕池、滚轮调音量、下播不跳转、关注页过滤、右键镜像和旋转画面。
@@ -489,11 +489,7 @@
                 z-index: 20 !important;
             }
             .live-next-body :has(> #js-player-toolbar) { z-index: 20 !important; }
-            .case__f4yex { bottom: 0 !important; }
-            html:has(:fullscreen) .case__f4yex,
-            html:has(.wfs-2a8e83.removed-9d4c42, .toggle__P8TKM):has(.shrink__Sd0uK) .case__f4yex {
-                bottom: -84px !important;
-            }
+            /* 控制栏的位置交给斗鱼，保留鼠标移开后的自动收起。 */
             .PELact, .pushTower-wrapper-gf1HG, .PkView-9f6a2c, .MorePk,
             .RandomPKBar, .LiveRoomLoopVideo, .LiveRoomDianzan, .maiMaitView-68e80c, .PkView {
                 display: none !important;
