@@ -54,7 +54,7 @@ B站旧版用户先通过正式版安装链接更新一次，再开启篡改猴�
 
 ## 附属脚本：虎牙
 
-[HuyaEx 精简版 1.0.1](huya/README.md) 沿用斗鱼版的八个开关和右键镜像、旋转操作。支持自动剧场模式、最高可用画质、简洁模式、DOTA2 互动层屏蔽、弹幕池宽度调整、滚轮音量、下播推荐处理和关注页过滤。刷新虎牙直播间后，通过 **HuyaEx 设置** 调整开关。
+[HuyaEx 精简版 1.0.2](huya/README.md) 沿用斗鱼版的八个开关和右键镜像、旋转操作。支持自动剧场模式、最高可用画质、简洁模式、DOTA2 互动层屏蔽、弹幕池宽度调整、滚轮音量、下播推荐处理和关注页过滤。刷新虎牙直播间后，通过 **HuyaEx 设置** 调整开关。
 
 [安装虎牙正式版](https://github.com/wyq81956/douyuEx_simplified/releases/latest/download/huyaex.user.js) · [完整脚本源码](huya/huyaex.user.js)
 

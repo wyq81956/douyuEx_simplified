@@ -20,6 +20,7 @@ function boot({ pathname = '/room-alias', settings = {}, theater = false } = {})
         click() { close.clicks++; close.visible = false; } };
     const items = [];
     const player = {
+        closest: () => null,
         querySelector(selector) {
             if (selector.includes('#hy-video')) return video;
             if (selector === '#player-fullpage-btn') return button;
@@ -39,7 +40,8 @@ function boot({ pathname = '/room-alias', settings = {}, theater = false } = {})
     };
     vm.runInNewContext(source, {
         document, window: { addEventListener: document.addEventListener }, location: { pathname },
-        AbortController, ResizeObserver: class { observe() {} disconnect() {} },
+        AbortController, MutationObserver: class { observe() {} disconnect() {} },
+        ResizeObserver: class { observe() {} disconnect() {} },
         MouseEvent: class { constructor(type) { this.type = type; } },
         GM_getValue: (k, d) => settings[k] ?? (k === 'barrageResize.enabled' ? false : d),
         GM_setValue() {}, GM_registerMenuCommand: (title, fn) => { handlers[title] = fn; },
@@ -172,4 +174,14 @@ test('虎牙沿用本地版身份并从最新正式 Release 的同名附件更�
     assert.deepEqual(values('namespace'), ['huyaex-simplified']);
     const asset = 'https://github.com/wyq81956/douyuEx_simplified/releases/latest/download/huyaex.user.js';
     for (const key of ['updateURL', 'downloadURL']) assert.deepEqual(values(key), [asset]);
+});
+
+test('弹幕滚动区仅在自定义宽度时跟随右栏，独立于简洁模式', () => {
+    for (const simple of [true, false]) {
+        const settings = { 'barrageResize.enabled': true, 'simpleMode.enabled': simple };
+        const css = boot({ settings }).styles.join('');
+        assert.match(css, /\.room-core\[data-huyaex-width\] > \.room-core-r \.chat-room__scroll\s*\{\s*width:\s*100%/);
+        settings['barrageResize.enabled'] = false;
+        assert.doesNotMatch(boot({ settings }).styles.join(''), /\.chat-room__scroll/);
+    }
 });

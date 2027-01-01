@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HuyaEx 精简版
 // @namespace    huyaex-simplified
-// @version      1.0.1
+// @version      1.0.2
 // @updateURL    https://github.com/wyq81956/douyuEx_simplified/releases/latest/download/huyaex.user.js
 // @downloadURL  https://github.com/wyq81956/douyuEx_simplified/releases/latest/download/huyaex.user.js
 // @description  自动剧场模式、最高可用画质、简洁模式、屏蔽刀塔助手、弹幕池拖动、滚轮音量、关闭下播推荐、关注页过滤、右键镜像和旋转。
@@ -482,6 +482,8 @@
         style.textContent = `
             .room-core[data-huyaex-width] > .room-core-r { width: var(--huyaex-width) !important; }
             .room-core[data-huyaex-width] > .room-core-l { margin-right: calc(var(--huyaex-width) + 10px) !important; }
+            /* 虎牙将消息滚动区固定为 338px，侧栏变窄时会裁掉右侧文字。 */
+            .room-core[data-huyaex-width] > .room-core-r .chat-room__scroll { width: 100% !important; }
             #huyaex-barrage-resize-handle {
                 position: absolute; width: 10px; padding: 0; margin: 0;
                 border: 0; background: transparent; z-index: 200;
