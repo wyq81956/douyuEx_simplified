@@ -38,7 +38,7 @@
 
 [附属脚本安装链接](https://github.com/wyq81956/douyuEx_simplified/releases/latest/download/bilibiliex.user.js)
 
-B站旧版用户先通过正式版安装链接更新一次，再开启篡改猴自动更新检查。斗鱼与B站脚本分别订阅最新正式 Release 中同名的附件，按各自版本号更新。后续每次正式 Release 都提供斗鱼、B站、X、YouTube 四份脚本附件，避免遗漏已有安装链接。
+B站旧版用户先通过正式版安装链接更新一次，再开启篡改猴自动更新检查。斗鱼、B站和虎牙脚本分别订阅最新正式 Release 中同名的附件，按各自版本号更新。后续每次正式 Release 都提供斗鱼、B站、X、YouTube、虎牙五份脚本附件，避免遗漏已有安装链接。
 
 ## 附属脚本：X
 
@@ -51,3 +51,11 @@ B站旧版用户先通过正式版安装链接更新一次，再开启篡改猴�
 另提供 [youtubeEX](youtube/README.md)，版本 **1.0.0**。开启原生影院模式后，隐藏顶部导航，让播放器铺满浏览器内容区，标题、评论等内容可向下滚动查看；退出影院模式恢复原布局。保留原生 T 键和播放器控制，画面保持比例。将 [完整脚本源码](youtube/youtubeex.user.js) 粘贴到油猴新建脚本中保存，再刷新 YouTube 即可使用。模式切换逻辑已通过本地模拟检查，用户已在真实页面试用并确认正常。
 
 [YouTube 脚本安装链接](https://github.com/wyq81956/douyuEx_simplified/releases/latest/download/youtubeex.user.js)
+
+## 附属脚本：虎牙
+
+[HuyaEx 精简版 1.0.1](huya/README.md) 沿用斗鱼版的八个开关和右键镜像、旋转操作。支持自动剧场模式、最高可用画质、简洁模式、DOTA2 互动层屏蔽、弹幕池宽度调整、滚轮音量、下播推荐处理和关注页过滤。刷新虎牙直播间后，通过 **HuyaEx 设置** 调整开关。
+
+[安装虎牙正式版](https://github.com/wyq81956/douyuEx_simplified/releases/latest/download/huyaex.user.js) · [完整脚本源码](huya/huyaex.user.js)
+
+已安装本地版 1.0.0 的用户需通过正式版链接覆盖安装一次，再开启油猴自动更新检查。原有设置保留。
