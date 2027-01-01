@@ -13,7 +13,7 @@ function boot(options = {}) {
         selected: "超清", effect: "select", cookie: "DedeUserID=123; other=test",
         opens: 0, closes: 0, due: Infinity, ...options,
     };
-    const values = {
+    const values = { "live.resizeChatPanel": false,
         "live.autoWebMode": false, "live.hideChatBadges": false, "live.hideChatTop": false,
         "keyboard.webFullscreen": false,
         ...options.values,
@@ -57,8 +57,9 @@ function boot(options = {}) {
         };
     }
     vm.runInNewContext(source, {
-        document: { ...target("doc:"), get cookie() { return state.cookie; }, querySelector: () => state.present ? player : null },
-        window: { ...target("win:"), location: { hostname: "live.bilibili.com", pathname: "/544618", reload() {} } },
+        URLSearchParams,
+        document: { referrer: "https://live.bilibili.com/22603245", ...target("doc:"), get cookie() { return state.cookie; }, querySelector: () => state.present ? player : null },
+        window: { ...target("win:"), top: options.frame ? {} : undefined, location: { hostname: "live.bilibili.com", pathname: options.frame ? "/blanc/22603245" : "/544618", search: "?liteVersion=true", reload() {} } },
         Date: { now: () => now }, MouseEvent: class { constructor(type) { this.type = type; } },
         GM_getValue: (key, fallback) => values[key] ?? fallback,
         GM_setValue: (key, value) => { values[key] = value; },
@@ -78,7 +79,12 @@ function boot(options = {}) {
     };
 }
 
-let t = boot();
+let t = boot({ frame: true });
+t.tick();
+assert.deepEqual(t.clicks, ["原画"]);
+assert.equal(t.menus.size, 0);
+
+t = boot();
 assert.equal(t.state.opens, 1);
 assert.equal(t.clicks.length, 0); // mouseenter 不会同步渲染菜单。
 t.tick();

@@ -8,7 +8,7 @@ const source = fs.readFileSync(path.join(__dirname, "../bilibili/bilibiliex.user
 function boot(options = {}) {
     let now = 0;
     const timers = new Map(), listeners = new Map(), menus = new Map(), styles = [];
-    const values = { "live.highestQuality": false, "keyboard.webFullscreen": false, "video.danmakuPanel": false, ...options.values };
+    const values = { "live.resizeChatPanel": false, "live.highestQuality": false, "keyboard.webFullscreen": false, "video.danmakuPanel": false, ...options.values };
     const state = {
         present: true, entered: false, full: false, succeeds: true,
         loaded: true, ready: 1, internalWeb: false, layout: true,
@@ -66,18 +66,21 @@ function boot(options = {}) {
     };
     const document = {
         ...events("doc:"),
+        getElementById: () => options.aside,
+        referrer: options.referrer ?? "https://live.bilibili.com/22603245",
         body: { classList: { contains: name => name === "player-full-win" && state.entered } },
         get fullscreenElement() { return state.full ? {} : null; },
         get readyState() { return state.loaded ? "complete" : "loading"; },
         querySelector: selector => selector === "#fullscreen-container" ? container : state.present ? player : null,
     };
     vm.runInNewContext(source, {
-        document,
+        document, URLSearchParams, MutationObserver: options.Observer,
         getComputedStyle: () => ({ position: state.layout ? "fixed" : "static" }),
         window: {
-            innerHeight: 900,
+            innerHeight: 900, top: options.frame ? {} : undefined,
+            frameElement: { get style() { return { position: state.entered ? "fixed" : "" }; } },
             ...events("win:"),
-            location: { hostname: state.hostname, pathname: state.pathname, reload() {} },
+            location: { hostname: state.hostname, pathname: state.pathname, search: options.search, reload() {} },
         },
         Date: { now: () => now }, MouseEvent: class { constructor(type) { this.type = type; } },
         GM_getValue: (key, fallback) => values[key] ?? fallback,
@@ -107,7 +110,7 @@ function boot(options = {}) {
     await t.settle();
     assert.deepEqual(t.clicks, ["网页模式"]);
     assert.deepEqual([...t.menus.keys()], ["BilibiliEx 设置"]);
-    assert.equal(t.styles.length, 2);
+    assert.equal(t.styles.length, 3);
     assert.ok(t.wraps.every(w => !w.showing));
     await t.tick();
     assert.equal(t.timers.size, 0);
@@ -122,6 +125,57 @@ function boot(options = {}) {
     t.state.present = true;
     await t.settle();
     assert.deepEqual(t.clicks, ["网页模式"]);
+
+    assert.doesNotMatch(source, /^\/\/ @noframes/m);
+    const activity = { frame: true, pathname: "/blanc/22603245", search: "?liteVersion=true", layout: false };
+    t = boot(activity);
+    await t.settle();
+    assert.deepEqual(t.clicks, ["网页模式"]);
+    assert.equal(t.timers.size, 0);
+    assert.equal(t.menus.size, 0);
+    const tabs = ["房间观众(1.2万)", "大航海(88)", "活动榜(5)"].map(textContent => ({
+        textContent, toggleAttribute(name, value) { this.visible = value; },
+    }));
+    const observers = [];
+    class Observer {
+        constructor(callback) { observers.push(callback); }
+        observe() {}
+        disconnect() {}
+    }
+    const aside = { querySelector: () => ({}), querySelectorAll: () => tabs };
+    boot({ ...activity, aside, Observer });
+    assert.deepEqual(tabs.map(tab => tab.visible), [true, true, false]);
+    tabs[2].textContent = "大航海（99）";
+    observers[0]();
+    assert.equal(tabs[2].visible, true);
+    const chatRules = [
+        ["live.hideChatBadges", "#chat-history-list .chat-item"],
+        ["live.hideChatTop", "#aside-area-vm > #activity-welcome-area-vm"],
+    ];
+    for (const [setting, selector] of chatRules) {
+        assert.ok(t.styles.some(css => css.includes(selector)));
+        const disabled = boot({ ...activity, values: { [setting]: false } });
+        assert.equal(disabled.styles.length, 2);
+        assert.ok(!disabled.styles.some(css => css.includes(selector)));
+    }
+    const darkStyle = css => css.includes("color-scheme: dark");
+    assert.ok(t.styles.some(darkStyle));
+    for (const room of [{}, activity]) {
+        const styles = boot(room).styles.join("\n");
+        assert.match(styles, /#rank-list-ctnr-box > :not\(\.tabs\)/);
+        assert.match(styles, /pointer-events: none !important/);
+        assert.match(styles, /\.chat-overlay-layer\s*\{\s*display: none/);
+        const enabled = boot({ ...room, values: { "live.hideChatTop": false } });
+        assert.match(enabled.styles.find(darkStyle) || "", /#aside-area-vm\s*\{/);
+        const disabled = boot({ ...room, values: { "live.forceDarkChatPanel": false } });
+        assert.ok(!disabled.styles.some(darkStyle));
+    }
+    for (const other of [{ search: "" }, { referrer: "https://example.org/" }]) {
+        t = boot({ ...activity, ...other });
+        assert.equal(t.timers.size, 0);
+        assert.equal(t.menus.size, 0);
+        assert.equal(t.styles.length, 0);
+    }
 
     for (const flag of ["entered", "full"]) {
         t = boot({ [flag]: true });
@@ -232,9 +286,9 @@ function boot(options = {}) {
         t = boot({ values: { [key]: false } });
         await t.settle();
         assert.equal(t.clicks.length, key === "live.autoWebMode" ? 0 : 1);
-        assert.equal(t.styles.length, key === "live.autoWebMode" ? 2 : 1);
+        assert.equal(t.styles.length, key === "live.autoWebMode" ? 3 : 2);
     }
-    t = boot({ values: { "live.autoWebMode": false, "live.hideChatBadges": false, "live.hideChatTop": false } });
+    t = boot({ values: { "live.autoWebMode": false, "live.hideChatBadges": false, "live.hideChatTop": false, "live.forceDarkChatPanel": false } });
     assert.equal(t.styles.length, 0);
     assert.equal(t.timers.size, 0);
     assert.equal(t.values["live.autoWebMode"], false);

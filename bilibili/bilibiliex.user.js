@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         B站动态 - 屏蔽悬浮用户资料卡
 // @namespace    bilibiliex-simplified
-// @version      1.9.0
+// @version      1.10.4
 // @updateURL    https://github.com/wyq81956/douyuEx_simplified/releases/latest/download/bilibiliex.user.js
 // @downloadURL  https://github.com/wyq81956/douyuEx_simplified/releases/latest/download/bilibiliex.user.js
-// @description  动态页屏蔽资料卡；视频网页全屏右侧同步弹幕池；T键切换网页全屏；直播间自动网页模式和最高画质、隐藏弹幕等级和粉丝牌及特殊称号、隐藏弹幕池顶部。
+// @description  动态页屏蔽资料卡；视频网页全屏右侧同步弹幕池；T键切换网页全屏；直播间自动网页模式和最高画质、隐藏弹幕等级和粉丝牌及特殊称号、隐藏弹幕池活动卡片并支持拖动调整宽度。
 // @author       本地维护
 // @match        https://t.bilibili.com/*
 // @match        https://www.bilibili.com/video/*
@@ -15,15 +15,24 @@
 // @match        https://www.bilibili.com/bangumi/play/ss*
 // @match        https://live.bilibili.com/*
 // @run-at       document-start
-// @noframes
 // @grant        GM_addStyle
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_addValueChangeListener
+// @grant        GM_removeValueChangeListener
 // @grant        GM_registerMenuCommand
 // ==/UserScript==
 
 (function () {
     "use strict";
+
+    const inFrame = window.self !== window.top;
+    const activityPlayer = inFrame
+        && window.location.hostname === "live.bilibili.com"
+        && /^\/blanc\/\d+\/?$/.test(window.location.pathname)
+        && new URLSearchParams(window.location.search).get("liteVersion") === "true"
+        && /^https:\/\/(?:www|live)\.bilibili\.com\//.test(document.referrer);
+    if (inFrame && !activityPlayer) return;
 
     const SETTINGS = {
         blockProfile: "dynamic.blockUserProfile",
@@ -31,6 +40,9 @@
         liveWebMode: "live.autoWebMode",
         liveBadges: "live.hideChatBadges",
         liveChatTop: "live.hideChatTop",
+        liveChatDark: "live.forceDarkChatPanel",
+        liveChatResize: "live.resizeChatPanel",
+        liveChatWidth: "live.chatPanelWidth",
         liveQuality: "live.highestQuality",
         webFullscreenHotkey: "keyboard.webFullscreen",
         videoDanmakuPanel: "video.danmakuPanel",
@@ -46,8 +58,9 @@
         kaiti: ["楷体", 'KaiTi, serif'],
     };
     let settingsDialog = null;
+    let resetLiveChatWidth = () => GM_setValue(SETTINGS.liveChatWidth, null);
     let cancelAutoWebMode = () => {};
-    GM_registerMenuCommand("BilibiliEx 设置", openSettings);
+    if (!activityPlayer) GM_registerMenuCommand("BilibiliEx 设置", openSettings);
     const blockProfile = GM_getValue(SETTINGS.blockProfile, true);
     const autoFullscreen = GM_getValue(SETTINGS.autoFullscreen, true);
     const liveWebMode = GM_getValue(SETTINGS.liveWebMode, true);
@@ -70,10 +83,12 @@
     if (isLivePage) {
         if (liveBadges) hideLiveChatBadges();
         if (liveChatTop) hideLiveChatTop();
+        if (GM_getValue(SETTINGS.liveChatDark, true)) applyLiveChatDarkTheme();
+        if (GM_getValue(SETTINGS.liveChatResize, true)) resetLiveChatWidth = startLiveChatResize();
         if (liveWebMode) startLiveWebMode();
         if (liveQuality) startLiveHighestQuality();
     }
-    if (webFullscreenHotkey && (isVideoPage || isLivePage)) startWebFullscreenHotkey();
+    if (!activityPlayer && webFullscreenHotkey && (isVideoPage || isLivePage)) startWebFullscreenHotkey();
 
     function danmakuAppearance() {
         const font = GM_getValue(SETTINGS.videoDanmakuFont, "system");
@@ -137,6 +152,8 @@
                     padding: 12px 24px 20px; flex-shrink: 0;
                 }
                 button { font: inherit; cursor: pointer; border-radius: 8px; padding: 8px 14px; }
+                .reset-live-chat { margin: 12px 0 0; border: 1px solid #d9dde1; background: #fff; }
+                .reset-status { margin: 4px 0 8px; }
                 .cancel { border: 1px solid #d9dde1; color: #40454a; background: #fff; }
                 .save { border: 1px solid #e84b83; color: #fff; background: #e84b83; }
             </style>
@@ -160,7 +177,9 @@
             ["直播自动网页模式", SETTINGS.liveWebMode, "就绪后进入网页模式，保留弹幕池"],
             ["直播自动最高画质", SETTINGS.liveQuality, "选择最高可用画质，手动切换后不强制恢复"],
             ["直播弹幕装饰屏蔽", SETTINGS.liveBadges, "隐藏等级、粉丝牌和特殊称号"],
-            ["直播弹幕池顶部屏蔽", SETTINGS.liveChatTop, "隐藏排行、活动及顶部覆盖层，扩展聊天区"],
+            ["直播弹幕池活动屏蔽", SETTINGS.liveChatTop, "顶部仅显示房间观众和大航海人数，关闭榜单交互"],
+            ["直播弹幕池强制深色", SETTINGS.liveChatDark, "普通直播间和活动页的弹幕列表及发送区"],
+            ["拖动调整直播弹幕池", SETTINGS.liveChatResize, "拖动分隔线，松手保存宽度"],
             ["T 键切换网页全屏", SETTINGS.webFullscreenHotkey, "视频、稍后观看和直播；输入时不触发"],
             ["视频右侧弹幕池", SETTINGS.videoDanmakuPanel, "网页全屏时随进度滚动，保留画面飘屏弹幕"],
         ];
@@ -185,6 +204,20 @@
             row.append(text, input);
             list.appendChild(row);
             inputs.set(key, input);
+        }
+        if (isLivePage) {
+            const reset = document.createElement("button");
+            reset.type = "button";
+            reset.className = "reset-live-chat";
+            reset.textContent = "恢复直播弹幕池默认宽度";
+            const status = document.createElement("p");
+            status.className = "reset-status";
+            status.setAttribute("role", "status");
+            reset.addEventListener("click", () => {
+                resetLiveChatWidth();
+                status.textContent = "已恢复默认宽度。";
+            });
+            list.append(reset, status);
         }
         const appearance = danmakuAppearance();
         function appearanceSelect(label, choices, value) {
@@ -776,22 +809,91 @@
             #chat-history-list .chat-item :is(
                 .wealth-medal-ctnr, .user-level, .user-level-icon, .level-icon,
                 .fans-medal-item-ctnr, .fans-medal-item, .group-medal-ctnr,
-                .title-label
+                .title-label, .guard-icon, .vip-icon, .user-lpl-logo
             ) { display: none !important; }
         `);
     }
 
     function hideLiveChatTop() {
-        // 544618 官方 HTML/CSS：aside 是纵向 flex，列表和发送框是独立子节点。
-        // 沿用斗鱼隐藏排行/活动、让聊天区向上扩展的思路，覆盖延迟加载组件。
+        // 新旧版均用 tab-item 显示人数。保留原生文本更新，过滤活动等其他标签。
+        function watchRankTabs() {
+            const aside = document.getElementById("aside-area-vm");
+            if (!aside) return;
+            const tabsObserver = new MutationObserver(markCounts);
+            function markCounts() {
+                for (const tab of aside.querySelectorAll("#rank-list-ctnr-box > .tabs .tab-item")) {
+                    const label = tab.textContent.trim();
+                    tab.toggleAttribute("data-bilibiliex-count", /^(房间观众|大航海)(?:\s*[（(]|$)/.test(label));
+                }
+            }
+            function bindRank() {
+                tabsObserver.disconnect();
+                const rank = aside.querySelector("#rank-list-vm, .rank-list-section");
+                if (!rank) return;
+                tabsObserver.observe(rank, { childList: true, characterData: true, subtree: true });
+                markCounts();
+            }
+            // 榜单会在开播或切换布局时重建，仅监听侧栏直属节点和榜单内部。
+            const asideObserver = new MutationObserver(bindRank);
+            asideObserver.observe(aside, { childList: true });
+            bindRank();
+        }
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", watchRankTabs, { once: true });
+        } else {
+            watchRankTabs();
+        }
         GM_addStyle(`
-            #aside-area-vm > #rank-list-vm,
-            #aside-area-vm .rank-list-section,
+            #aside-area-vm > :is(#rank-list-vm, .rank-list-section),
+            #aside-area-vm > :is(#rank-list-vm, .rank-list-section) * {
+                pointer-events: none !important;
+                user-select: none !important;
+            }
+            #aside-area-vm > :is(#rank-list-vm, .rank-list-section) {
+                height: auto !important;
+                flex: 0 0 auto !important;
+                overflow: hidden !important;
+            }
+            #aside-area-vm #rank-list-ctnr-box {
+                position: static !important;
+                height: auto !important;
+                padding: 0 !important;
+                background: var(--bg1) !important;
+            }
+            #aside-area-vm #rank-list-ctnr-box > :not(.tabs),
+            #aside-area-vm #rank-list-ctnr-box .tab-item:not([data-bilibiliex-count]),
+            #aside-area-vm #rank-list-ctnr-box .tab-item::before,
+            #aside-area-vm #rank-list-ctnr-box .tab-item::after {
+                display: none !important;
+            }
+            #aside-area-vm #rank-list-ctnr-box :is(.tabs, .tab-list) {
+                display: flex !important;
+                width: 100% !important;
+                height: auto !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                background: none !important;
+            }
+            #aside-area-vm #rank-list-ctnr-box [data-bilibiliex-count] {
+                flex: 1 1 auto !important;
+                width: auto !important;
+                height: auto !important;
+                padding: 0 2px !important;
+                font: 12px/32px system-ui, sans-serif !important;
+                text-align: center;
+                color: var(--text2) !important;
+                background: none !important;
+                border: 0 !important;
+                opacity: 1 !important;
+            }
             #aside-area-vm > #chat-msg-bubble-vm,
             #aside-area-vm > #activity-welcome-area-vm,
             #aside-area-vm > #pk-multiplier-card-selection,
             #aside-area-vm > #s14-player-selection,
             #aside-area-vm > #hyperlink-card,
+            #aside-area-vm .chat-history-panel > :is(
+                #brush-prompt, #all-guide-cards, #relocated-cards-area, #penury-gift
+            ),
             #aside-area-vm .chat-history-panel > .chat-overlay-layer {
                 display: none !important;
             }
@@ -801,12 +903,271 @@
                 min-height: 0 !important;
             }
             #aside-area-vm .chat-history-panel #chat-history-list {
+                height: 100% !important;
                 padding-top: 5px !important;
             }
             #aside-area-vm > #chat-control-panel-vm {
                 flex: 0 0 auto !important;
             }
         `);
+    }
+
+    function applyLiveChatDarkTheme() {
+        // 在直播弹幕侧栏内重设 B 站主题变量，让异步加载的原生组件继承同一配色。
+        GM_addStyle(`
+            #aside-area-vm {
+                color-scheme: dark;
+                --bg1: #18191c;
+                --bg2: #202126;
+                --bg3: #27282e;
+                --bg1_float: #27282e;
+                --text1: #f1f2f3;
+                --text2: #d5d8df;
+                --text3: #afb4bf;
+                --Ga0: var(--bg1);
+                --Ga1: var(--bg2);
+                --Ga2: #34363e;
+                --Ga3: #484b55;
+                --Ga4: #666b77;
+                --Ga5: #8e94a1;
+                --Ga7: var(--text3);
+                --Ga9: var(--text2);
+                --Ga10: var(--text1);
+                --Lb4: #80cfff;
+                color: var(--text2);
+                background-color: var(--bg1) !important;
+            }
+            #aside-area-vm :is(.chat-history-panel, #chat-history-list, #chat-control-panel-vm) {
+                background-color: var(--bg1) !important;
+            }
+            #aside-area-vm #chat-control-panel-vm :is(textarea, input[type="text"], [contenteditable="true"]) {
+                color: var(--text1) !important;
+                background-color: var(--bg2) !important;
+                caret-color: var(--text1);
+            }
+            #aside-area-vm #chat-control-panel-vm :is(textarea, input[type="text"])::placeholder {
+                color: var(--text3);
+            }
+            #aside-area-vm #chat-history-list .danmaku-url {
+                color: var(--Lb4) !important;
+            }
+        `);
+    }
+
+    function startLiveChatResize() {
+        const MIN_WIDTH = 220;
+        const MAX_WIDTH = 600;
+        const VIDEO_MIN = 668;
+        const NORMAL_GAP = 12;
+        const WIDTH_VAR = "--bilibiliex-live-chat-width";
+        const widthAttribute = "data-bilibiliex-live-chat-width";
+        const dragAttribute = "data-bilibiliex-live-chat-dragging";
+        const stored = GM_getValue(SETTINGS.liveChatWidth, null);
+        let wanted = typeof stored === "number" && Number.isFinite(stored) && stored > 0 ? stored : null;
+        let stage, player, aside, container, handle, observer, widthListener;
+        let maxWidth = 0, drag = null;
+        const deadline = Date.now() + 100000;
+        const style = GM_addStyle(`
+            body:not(.player-full-win) .player-and-aside-area[${widthAttribute}] > #player-ctnr {
+                width: calc(100% - var(${WIDTH_VAR}) - ${NORMAL_GAP}px) !important;
+            }
+            .player-and-aside-area[${widthAttribute}] > #aside-area-vm {
+                width: var(${WIDTH_VAR}) !important;
+            }
+            body.player-full-win .player-and-aside-area[${widthAttribute}] #fullscreen-container {
+                right: var(${WIDTH_VAR}) !important;
+            }
+            body.player-full-win .player-and-aside-area[${widthAttribute}] > #aside-area-vm {
+                left: auto !important;
+                right: 0 !important;
+            }
+            #bilibiliex-live-chat-resize {
+                position: fixed; width: 10px; z-index: 1010; transform: translateX(-50%);
+                cursor: col-resize; touch-action: none; user-select: none; outline-offset: -2px;
+            }
+            #bilibiliex-live-chat-resize::after {
+                content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px;
+                background: rgba(128,128,128,.3);
+            }
+            #bilibiliex-live-chat-resize:hover::after,
+            #bilibiliex-live-chat-resize:focus-visible::after,
+            #bilibiliex-live-chat-resize[data-dragging]::after { background: #ff5d23; }
+            html[${dragAttribute}], html[${dragAttribute}] * {
+                cursor: col-resize !important; user-select: none !important;
+            }
+        `);
+
+        function clamp(width) {
+            return Math.round(Math.max(MIN_WIDTH, Math.min(maxWidth, width)));
+        }
+
+        function clearWidth() {
+            stage?.removeAttribute(widthAttribute);
+            stage?.style.removeProperty(WIDTH_VAR);
+        }
+
+        function update() {
+            if (!stage?.isConnected || !aside?.isConnected || !handle?.isConnected) return;
+            const body = document.body;
+            const web = body.classList.contains("player-full-win");
+            maxWidth = Math.floor(Math.min(MAX_WIDTH,
+                (web ? document.documentElement.clientWidth : stage.clientWidth - NORMAL_GAP) - VIDEO_MIN));
+            const before = aside.getBoundingClientRect();
+            const visible = maxWidth >= MIN_WIDTH && before.width > 0 && before.height > 0
+                && !body.classList.contains("fullscreen-fix") && !document.fullscreenElement
+                && getComputedStyle(aside).visibility === "visible"
+                && (!web || getComputedStyle(container).position === "fixed");
+            handle.hidden = !visible;
+            if (!visible) {
+                endDrag(false);
+                clearWidth();
+                return;
+            }
+            const width = drag?.width ?? wanted;
+            if (width === null) {
+                clearWidth();
+            } else {
+                stage.style.setProperty(WIDTH_VAR, `${clamp(width)}px`);
+                stage.setAttribute(widthAttribute, "");
+            }
+            const rect = aside.getBoundingClientRect();
+            Object.assign(handle.style, { left: `${rect.left}px`, top: `${rect.top}px`, height: `${rect.height}px` });
+            handle.setAttribute("aria-valuemax", maxWidth);
+            handle.setAttribute("aria-valuenow", Math.round(rect.width));
+            handle.setAttribute("aria-valuetext", `${Math.round(rect.width)} 像素`);
+        }
+
+        function endDrag(commit) {
+            if (!drag) return;
+            const { id, width } = drag;
+            drag = null;
+            document.documentElement.removeAttribute(dragAttribute);
+            handle.removeAttribute("data-dragging");
+            if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
+            if (commit && width !== null) saveWidth(clamp(width));
+        }
+
+        function saveWidth(width) {
+            wanted = width;
+            GM_setValue(SETTINGS.liveChatWidth, wanted);
+            update();
+        }
+
+        function cancelDrag() {
+            endDrag(false);
+            update();
+        }
+
+        function reset() {
+            endDrag(false);
+            saveWidth(null);
+        }
+
+        function detach() {
+            endDrag(false);
+            observer?.disconnect();
+            handle?.remove();
+            clearWidth();
+            stage = player = aside = container = handle = null;
+        }
+
+        function bind() {
+            handle = document.createElement("div");
+            handle.id = "bilibiliex-live-chat-resize";
+            handle.hidden = true;
+            handle.tabIndex = 0;
+            handle.title = "拖动调整弹幕池宽度；双击恢复默认；方向键微调";
+            handle.setAttribute("role", "separator");
+            handle.setAttribute("aria-label", "调整直播弹幕池宽度");
+            handle.setAttribute("aria-orientation", "vertical");
+            handle.setAttribute("aria-controls", "aside-area-vm");
+            handle.setAttribute("aria-valuemin", MIN_WIDTH);
+            document.body.appendChild(handle);
+            observer = new ResizeObserver(update);
+            for (const node of [stage, aside, container]) observer.observe(node);
+            handle.addEventListener("pointerdown", event => {
+                if (event.button !== 0 || !event.isPrimary || drag || handle.hidden) return;
+                event.preventDefault();
+                event.stopPropagation();
+                handle.focus({ preventScroll: true });
+                drag = { id: event.pointerId, x: event.clientX, start: aside.getBoundingClientRect().width, width: null };
+                handle.setPointerCapture(event.pointerId);
+                handle.setAttribute("data-dragging", "");
+                document.documentElement.setAttribute(dragAttribute, "");
+            });
+            handle.addEventListener("pointermove", event => {
+                if (drag?.id !== event.pointerId) return;
+                drag.width = clamp(drag.start + drag.x - event.clientX);
+                update();
+            });
+            handle.addEventListener("pointerup", event => {
+                if (drag?.id === event.pointerId) endDrag(true);
+            });
+            for (const type of ["pointercancel", "lostpointercapture"]) {
+                handle.addEventListener(type, event => {
+                    if (drag?.id === event.pointerId) cancelDrag();
+                });
+            }
+            handle.addEventListener("dblclick", reset);
+            handle.addEventListener("keydown", event => {
+                if (event.ctrlKey || event.metaKey || event.altKey) return;
+                if (!["ArrowLeft", "ArrowRight", "Home", "Escape"].includes(event.key)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (event.key === "Home") { reset(); return; }
+                if (event.key === "Escape") { cancelDrag(); return; }
+                endDrag(false);
+                const step = (event.shiftKey ? 50 : 10) * (event.key === "ArrowLeft" ? 1 : -1);
+                saveWidth(clamp(aside.getBoundingClientRect().width + step));
+            });
+        }
+
+        let initialized = false;
+        function check() {
+            const nextAside = document.querySelector(".player-and-aside-area > #aside-area-vm");
+            const nextStage = nextAside?.parentElement;
+            const nextPlayer = nextStage?.querySelector(":scope > #player-ctnr");
+            const nextContainer = nextPlayer?.querySelector("#fullscreen-container");
+            if (!nextContainer || document.body.classList.contains("pure_room_root")) {
+                detach();
+                if (!initialized && Date.now() >= deadline) stop();
+                return;
+            }
+            initialized = true;
+            if (stage !== nextStage || player !== nextPlayer || aside !== nextAside
+                || container !== nextContainer || !handle?.isConnected) {
+                detach();
+                [stage, player, aside, container] = [nextStage, nextPlayer, nextAside, nextContainer];
+                bind();
+            }
+            update();
+        }
+
+        function stop() {
+            clearInterval(timer);
+            detach();
+            style?.remove();
+            if (widthListener !== undefined) GM_removeValueChangeListener(widthListener);
+            window.removeEventListener("resize", update);
+            window.removeEventListener("scroll", update, true);
+            window.removeEventListener("blur", cancelDrag);
+            window.removeEventListener("pagehide", stop);
+            document.removeEventListener("fullscreenchange", update);
+        }
+
+        widthListener = GM_addValueChangeListener(SETTINGS.liveChatWidth, (_key, _old, value, remote) => {
+            if (!remote) return;
+            endDrag(false);
+            wanted = typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+            update();
+        });
+        window.addEventListener("resize", update);
+        window.addEventListener("scroll", update, true);
+        window.addEventListener("blur", cancelDrag);
+        window.addEventListener("pagehide", stop, { once: true });
+        document.addEventListener("fullscreenchange", update);
+        const timer = setInterval(check, 1000);
+        return reset;
     }
 
     function startLiveHighestQuality() {
@@ -953,6 +1314,8 @@
         }
 
         function alreadyEntered() {
+            // 活动组件把 iframe 自身固定在父页面视口，内部布局不能证明已铺满活动页。
+            if (activityPlayer) return window.frameElement?.style.position === "fixed";
             if (!document.body?.classList.contains("player-full-win")) return false;
             const container = document.querySelector("#fullscreen-container");
             if (!container || getComputedStyle(container).position !== "fixed") return false;
@@ -996,6 +1359,11 @@
                     || document.readyState !== "complete"
                     || player.querySelector("video") !== readyVideo || readyVideo.readyState < 1) return;
                 if (alreadyEntered() || document.fullscreenElement) return;
+                if (activityPlayer && control.exiting && !window.frameElement) {
+                    // 跨域时无法读取父页布局，以播放器的退出按钮确认已进入。
+                    stop();
+                    return;
+                }
                 clicks++;
                 lastClick = Date.now();
                 button.click();

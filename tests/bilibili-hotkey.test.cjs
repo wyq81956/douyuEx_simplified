@@ -13,7 +13,7 @@ function boot(options = {}) {
         present: true, ready: 1, full: false, disabled: false, ariaDisabled: false, connected: true,
         ...options,
     };
-    const values = {
+    const values = { "live.resizeChatPanel": false,
         "video.autoWebFullscreen": false, "live.autoWebMode": false,
         "live.hideChatBadges": false, "live.hideChatTop": false, "live.highestQuality": false,
         "video.danmakuPanel": false,
