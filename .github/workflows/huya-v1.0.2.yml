@@ -1,0 +1,40 @@
+name: Publish HuyaEx 1.0.2
+on:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/huya-v1.0.2.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'wyq81956/douyuEx_simplified' && github.event.before == '64d24f0930b1d06059237c7b77e683e2a1b4fa61'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the five scripts and publish the pinned release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE: 01c8df9ac8bf03959cffecdbe77a700be381c662
+        run: |
+          set -euo pipefail
+          cat > SHA256SUMS <<'SUMS'
+          2fe3cbd3c063654d5be504c07765c8ceb76afb8b70cb81eefab35a0db07457cf  bilibili/bilibiliex.user.js
+          ab1e2f16850c9edd76a07eb8d5f82a14a9cf4b2d7af323ccdf207104c8af3fad  huya/huyaex.user.js
+          dc67ba9a4c2c66881d4061bec7e318b246bfa8df60d23707750fca4d9dbcd8c8  simplified/douyuEx_simplified.user.js
+          d1a4bc7d19aa9d5773cf352765a9d2055b7016a3d5580533503c727202d4e900  x/xex.user.js
+          f7e481afdf816a790c98ce8a03f24a71359b2efab158c7d5432e95e244df476d  youtube/youtubeex.user.js
+          b5fe2f0ce0161f5fecf615d750e7058b8e908761fa7deac57cd48e2316501a41  docs/releases/huya-v1.0.2.md
+          SUMS
+          while read -r digest file; do
+            mkdir -p "$(dirname "$file")"
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/$file?ref=$SOURCE" > "$file"
+          done < SHA256SUMS
+          sha256sum --check SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = huya-v1.0.1
+          gh release create huya-v1.0.2 --target "$SOURCE" --latest --title 'HuyaEx 1.0.2' \
+            --notes-file docs/releases/huya-v1.0.2.md huya/huyaex.user.js \
+            simplified/douyuEx_simplified.user.js bilibili/bilibiliex.user.js x/xex.user.js youtube/youtubeex.user.js
