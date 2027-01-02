@@ -19,9 +19,13 @@ function boot({ pathname = '/room-alias', settings = {}, theater = false } = {})
     const close = { clicks: 0, visible: false, getClientRects: () => close.visible ? [1] : [],
         click() { close.clicks++; close.visible = false; } };
     const items = [];
+    const preroll = { button: null, preview: null };
+    let notify = () => {};
     const player = {
         closest: () => null,
         querySelector(selector) {
+            if (selector === ':is(.pre-ab-new-wrap, .pre-ab-wrap) .ab-skip-group > .ab-skip') return preroll.button;
+            if (selector === '#pre-ab-video') return preroll.preview;
             if (selector.includes('#hy-video')) return video;
             if (selector === '#player-fullpage-btn') return button;
             return null;
@@ -40,7 +44,11 @@ function boot({ pathname = '/room-alias', settings = {}, theater = false } = {})
     };
     vm.runInNewContext(source, {
         document, window: { addEventListener: document.addEventListener }, location: { pathname },
-        AbortController, MutationObserver: class { observe() {} disconnect() {} },
+        AbortController, MutationObserver: class {
+            constructor(callback) { this.callback = callback; }
+            observe(target) { if (target === player) notify = this.callback; }
+            disconnect() { if (notify === this.callback) notify = () => {}; }
+        },
         ResizeObserver: class { observe() {} disconnect() {} },
         MouseEvent: class { constructor(type) { this.type = type; } },
         GM_getValue: (k, d) => settings[k] ?? (k === 'barrageResize.enabled' ? false : d),
@@ -56,7 +64,7 @@ function boot({ pathname = '/room-alias', settings = {}, theater = false } = {})
         items.push(option);
         return option;
     }
-    return { styles, intervals, handlers, button, close, video, addQuality,
+    return { styles, intervals, handlers, button, close, video, addQuality, preroll, notify: () => notify(),
         exit() { theater = false; },
         tick() { now += 1000; for (const fn of intervals) fn(); } };
 }
@@ -183,5 +191,67 @@ test('弹幕滚动区仅在自定义宽度时跟随右栏，独立于简洁模�
         assert.match(css, /\.room-core\[data-huyaex-width\] > \.room-core-r \.chat-room__scroll\s*\{\s*width:\s*100%/);
         settings['barrageResize.enabled'] = false;
         assert.doesNotMatch(boot({ settings }).styles.join(''), /\.chat-room__scroll/);
+    }
+});
+
+function showPreroll(room, { transition = true, containsLive = false } = {}) {
+    const ad = { style: {}, querySelector: () => containsLive ? room.video : null };
+    const preview = { isConnected: true, expanding: false, matches: () => preview.expanding };
+    const button = {
+        textContent: '跳过', clicks: 0, visible: true, disabled: false,
+        getClientRects: () => button.visible ? [1] : [],
+        closest: () => ad, matches: () => button.disabled,
+        click() { button.clicks++; preview.expanding = transition; },
+    };
+    Object.assign(room.preroll, { button, preview });
+    return { button, ad };
+}
+
+test('片头跳过独立于简洁模式，按钮出现即处理，退场只隐藏广告', () => {
+    const room = boot({ settings: { 'simpleMode.enabled': false } });
+    const { button, ad } = showPreroll(room);
+    room.notify();
+    assert.equal(button.clicks, 1);
+    assert.equal(ad.style.visibility, 'hidden');
+    room.tick();
+    assert.equal(button.clicks, 1);
+    const next = showPreroll(room, { containsLive: true });
+    room.tick();
+    assert.equal(next.button.clicks, 1);
+    assert.equal(next.ad.style.visibility, undefined);
+});
+
+test('没有可用的片头跳过按钮时不点击，不重复点击无响应按钮', () => {
+    const room = boot();
+    const { button, ad } = showPreroll(room, { transition: false });
+    button.visible = false;
+    room.notify();
+    button.visible = true;
+    button.disabled = true;
+    room.tick();
+    button.disabled = false;
+    button.textContent = '开通VIP免广告';
+    room.tick();
+    button.textContent = '跳过';
+    const preview = room.preroll.preview;
+    room.preroll.preview = null;
+    room.notify();
+    assert.equal(button.clicks, 0);
+    room.preroll.preview = preview;
+    room.notify();
+    room.notify();
+    room.tick();
+    assert.equal(button.clicks, 1);
+    assert.equal(ad.style.visibility, undefined);
+});
+
+test('关闭自动跳过或离页后不再处理片头', () => {
+    for (const enabled of [true, false]) {
+        const room = boot({ settings: { 'player.skipPreroll': enabled } });
+        if (enabled) room.handlers.pagehide({ persisted: false });
+        const { button } = showPreroll(room);
+        room.notify();
+        room.tick();
+        assert.equal(button.clicks, 0);
     }
 });

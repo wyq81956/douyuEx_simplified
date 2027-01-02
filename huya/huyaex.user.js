@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         HuyaEx 精简版
 // @namespace    huyaex-simplified
-// @version      1.0.2
+// @version      1.0.3
 // @updateURL    https://github.com/wyq81956/douyuEx_simplified/releases/latest/download/huyaex.user.js
 // @downloadURL  https://github.com/wyq81956/douyuEx_simplified/releases/latest/download/huyaex.user.js
-// @description  自动剧场模式、最高可用画质、简洁模式、屏蔽刀塔助手、弹幕池拖动、滚轮音量、关闭下播推荐、关注页过滤、右键镜像和旋转。
+// @description  自动跳过片头广告、自动剧场模式、最高可用画质、简洁模式、屏蔽刀塔助手、弹幕池拖动、滚轮音量、关闭下播推荐、关注页过滤、右键镜像和旋转。
 // @match        *://www.huya.com/*
 // @run-at       document-end
 // @noframes
@@ -21,6 +21,7 @@
     const SETTINGS = {
         fullscreen: "autoPlayer.fullscreen",
         quality: "autoPlayer.highestQuality",
+        skipPreroll: "player.skipPreroll",
         simpleMode: "simpleMode.enabled",
         blockDotaHelper: "dotaHelper.blocked",
         resizeBarrage: "barrageResize.enabled",
@@ -141,6 +142,7 @@
         const options = [
             ["自动网页全屏", SETTINGS.fullscreen, "进入直播间时开启虎牙剧场模式"],
             ["自动最高画质", SETTINGS.quality, "选择最高可用档，手动切换后停止"],
+            ["自动跳过片头广告", SETTINGS.skipPreroll, "进入直播间时自动点击广告的“跳过”按钮"],
             ["简洁模式", SETTINGS.simpleMode, "隐藏礼物、广告与弹幕装饰"],
             ["屏蔽刀塔助手", SETTINGS.blockDotaHelper, "在 DOTA2 直播间隐藏画面上的互动扩展"],
             ["拖动调整弹幕池", SETTINGS.resizeBarrage, "拖动分隔线，松手保存宽度"],
@@ -211,6 +213,7 @@
         if (enabled("volumeWheel")) {
             document.addEventListener("wheel", onWheel, { capture: true, passive: false, signal });
         }
+        const skipPreroll = enabled("skipPreroll") ? prerollSkipper(signal) : null;
         const playback = autoPlayback(signal);
         const transform = videoMenu(signal);
         const resize = enabled("resizeBarrage") ? barrageResize(signal) : null;
@@ -229,6 +232,7 @@
             resize?.check(player);
             transform(video);
             if (!player) return;
+            skipPreroll?.(player);
             playback(player, video);
             if (closeRecommendations) dismissRecommendation(player);
         }
@@ -239,6 +243,47 @@
             controller.abort();
         }, { signal });
         check();
+    }
+
+    function prerollSkipper(signal) {
+        const selector = ":is(.pre-ab-new-wrap, .pre-ab-wrap) .ab-skip-group > .ab-skip";
+        const clicked = new WeakSet();
+        let player, deadline;
+
+        function skip() {
+            const button = player.querySelector(selector);
+            if (!button || clicked.has(button) || button.textContent.trim() !== "跳过"
+                || button.matches("[disabled], [aria-disabled='true'], .disabled")
+                || !button.getClientRects().length
+                || button.checkVisibility?.({ visibilityProperty: true }) === false) return;
+            const preview = player.querySelector("#pre-ab-video");
+            if (!preview || preview.matches(".change-big-effect, .vertical-effect")) return;
+
+            // 让虎牙自己结束倒计时、恢复直播声音并将小窗切回主画面。
+            clicked.add(button);
+            button.click();
+            if (preview.isConnected && !preview.matches(".change-big-effect, .vertical-effect")) return;
+            observer.disconnect();
+            // 只隐藏已开始退场的广告，勿隐藏仍包含直播视频的小窗。
+            const ad = button.closest(".pre-ab-new-wrap, .pre-ab-wrap");
+            if (ad && !ad.querySelector("#hy-video")) ad.style.visibility = "hidden";
+        }
+
+        // 入场时尽量在广告首帧前响应。超时、跳过或离页后停止观察。
+        const observer = new MutationObserver(skip);
+        signal.addEventListener("abort", () => observer.disconnect());
+        return function check(next) {
+            if (player !== next) {
+                observer.disconnect();
+                player = next;
+                deadline = Date.now() + 30000;
+                observer.observe(player, { childList: true, subtree: true });
+            } else if (Date.now() >= deadline) {
+                observer.disconnect();
+                deadline = Infinity;
+            }
+            skip();
+        };
     }
 
     function applySimpleMode() {
