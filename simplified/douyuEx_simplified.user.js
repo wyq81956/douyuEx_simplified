@@ -1,13 +1,15 @@
 // ==UserScript==
 // @name         DouyuEX精简版
 // @namespace    douyuex-simplified
-// @version      1.5.11
+// @version      1.5.12
 // @updateURL    https://github.com/wyq81956/douyuEx_simplified/releases/latest/download/douyuEx_simplified.user.js
 // @downloadURL  https://github.com/wyq81956/douyuEx_simplified/releases/latest/download/douyuEx_simplified.user.js
-// @description  自动网页全屏、最高画质、简洁模式；屏蔽刀塔助手、调整弹幕池、滚轮调音量、下播不跳转、关注页过滤、右键镜像和旋转画面。
+// @description  自动网页全屏、最高画质、始终前台、简洁模式；屏蔽刀塔助手、调整弹幕池、滚轮调音量、下播不跳转、关注页过滤、右键镜像和旋转画面。
 // @author       原始功能：小淳；精简版：本地维护
 // @match        *://www.douyu.com/*
-// @run-at       document-end
+// @run-at       document-start
+// @sandbox      raw
+// @grant        unsafeWindow
 // @noframes
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -29,6 +31,7 @@
     const SETTINGS = {
         fullscreen: "autoPlayer.fullscreen",
         quality: "autoPlayer.highestQuality",
+        foreground: "player.alwaysForeground",
         simpleMode: "simpleMode.enabled",
         blockDotaHelper: "dotaHelper.blocked",
         resizeBarrage: "barrageResize.enabled",
@@ -42,28 +45,68 @@
 
     let settingsDialog = null;
     let resetBarrageWidth = () => GM_setValue(SETTINGS.barrageWidth, null);
-    GM_registerMenuCommand("DouyuEx 设置", openSettings);
-    startVideoTransformMenu();
-    if (GM_getValue(SETTINGS.followFilter, true) && isFollowPage()) startFollowFilter();
-    if (GM_getValue(SETTINGS.resizeBarrage, true)) resetBarrageWidth = startBarrageResize();
-    if (GM_getValue(SETTINGS.volumeWheel, true)) startVolumeWheel();
-    if (GM_getValue(SETTINGS.noCloseJump, true)) startNoCloseJump();
+    let cancelBarrageDrag = null;
+    if (GM_getValue(SETTINGS.foreground, true)) startAlwaysForeground();
 
-    if (GM_getValue(SETTINGS.blockDotaHelper, true)) {
-        waitForPlayerAction(blockDotaHelper);
+    // 前台状态需先于网站脚本设置，其他功能仍在 DOM 就绪后启动。
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", init, { once: true });
+    } else {
+        init();
     }
 
-    // 合并后的开关默认开启，旧版六个分项设置不再参与判断。
-    if (GM_getValue(SETTINGS.simpleMode, true)) {
-        waitForPlayerAction(applySimpleMode);
+    function startAlwaysForeground() {
+        const page = typeof unsafeWindow === "undefined" ? window : unsafeWindow;
+        const doc = page.document || document;
+        Object.defineProperties(doc, {
+            hidden: { configurable: true, get: () => false },
+            visibilityState: { configurable: true, get: () => "visible" },
+            webkitHidden: { configurable: true, get: () => false },
+            webkitVisibilityState: { configurable: true, get: () => "visible" },
+            hasFocus: { configurable: true, writable: true, value: () => true },
+        });
+
+        function blockTransition(event) {
+            // 放行输入框等元素的焦点事件。窗口失焦时仍需取消未完成的拖动。
+            if (event.target !== page && event.target !== doc) return;
+            if (event.type === "blur") cancelBarrageDrag?.();
+            event.stopImmediatePropagation();
+        }
+
+        const types = ["visibilitychange", "webkitvisibilitychange", "blur", "focus"];
+        for (const type of types) page.addEventListener(type, blockTransition, true);
+        function cleanup(event) {
+            if (event?.persisted) return;
+            for (const type of types) page.removeEventListener(type, blockTransition, true);
+            page.removeEventListener("pagehide", cleanup);
+        }
+        page.addEventListener("pagehide", cleanup);
     }
 
-    // 同时支持数字房间号、房间别名和专题页；由播放器节点确认直播间。
-    if (GM_getValue(SETTINGS.fullscreen, true)) {
-        waitForPlayerAction(enterWebFullscreen);
-    }
-    if (GM_getValue(SETTINGS.quality, true)) {
-        startHighestQuality();
+    function init() {
+        GM_registerMenuCommand("DouyuEx 设置", openSettings);
+        startVideoTransformMenu();
+        if (GM_getValue(SETTINGS.followFilter, true) && isFollowPage()) startFollowFilter();
+        if (GM_getValue(SETTINGS.resizeBarrage, true)) resetBarrageWidth = startBarrageResize();
+        if (GM_getValue(SETTINGS.volumeWheel, true)) startVolumeWheel();
+        if (GM_getValue(SETTINGS.noCloseJump, true)) startNoCloseJump();
+
+        if (GM_getValue(SETTINGS.blockDotaHelper, true)) {
+            waitForPlayerAction(blockDotaHelper);
+        }
+
+        // 合并后的开关默认开启，旧版六个分项设置不再参与判断。
+        if (GM_getValue(SETTINGS.simpleMode, true)) {
+            waitForPlayerAction(applySimpleMode);
+        }
+
+        // 同时支持数字房间号、房间别名和专题页；由播放器节点确认直播间。
+        if (GM_getValue(SETTINGS.fullscreen, true)) {
+            waitForPlayerAction(enterWebFullscreen);
+        }
+        if (GM_getValue(SETTINGS.quality, true)) {
+            startHighestQuality();
+        }
     }
 
     function openSettings() {
@@ -139,6 +182,7 @@
         const options = [
             ["自动网页全屏", SETTINGS.fullscreen, "进入直播间时铺满网页区域"],
             ["自动最高画质", SETTINGS.quality, "自动选择画质列表第一项"],
+            ["始终前台", SETTINGS.foreground, "让斗鱼始终认为页面可见，减少切回窗口时的直播回滚"],
             ["简洁模式", SETTINGS.simpleMode, "隐藏礼物、广告与弹幕装饰"],
             ["屏蔽刀塔助手", SETTINGS.blockDotaHelper, "隐藏技能、物品的悬停描述"],
             ["拖动调整弹幕池", SETTINGS.resizeBarrage, "拖动分隔线，松手保存宽度"],
@@ -872,11 +916,13 @@
             detach();
             style.remove();
             window.removeEventListener("resize", update);
+            cancelBarrageDrag = null;
             window.removeEventListener("blur", onBlur);
             window.removeEventListener("pagehide", stop);
             document.removeEventListener("fullscreenchange", update);
         }
         window.addEventListener("resize", update);
+        cancelBarrageDrag = onBlur;
         window.addEventListener("blur", onBlur);
         window.addEventListener("pagehide", stop, { once: true });
         document.addEventListener("fullscreenchange", update);
