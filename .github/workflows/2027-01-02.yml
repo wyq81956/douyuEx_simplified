@@ -1,0 +1,40 @@
+name: Publish 2027-01-02
+on:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/2027-01-02.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'wyq81956/douyuEx_simplified' && github.event.before == '8a71e0ccf357a88eb9276eb635bf004116614d6d'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the five scripts and publish the pinned release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE: 8a71e0ccf357a88eb9276eb635bf004116614d6d
+        run: |
+          set -euo pipefail
+          cat > SHA256SUMS <<'SUMS'
+          6ab8d67ba92500dd39d90a36746a9d43dbc365f6317353f8d27a63a71e4bb2a6  bilibili/bilibiliex.user.js
+          ab1e2f16850c9edd76a07eb8d5f82a14a9cf4b2d7af323ccdf207104c8af3fad  huya/huyaex.user.js
+          b5075b0e64082080a1c892b4c58da38c22a9c26687a7a5d6fab75163138e4398  simplified/douyuEx_simplified.user.js
+          d1a4bc7d19aa9d5773cf352765a9d2055b7016a3d5580533503c727202d4e900  x/xex.user.js
+          f7e481afdf816a790c98ce8a03f24a71359b2efab158c7d5432e95e244df476d  youtube/youtubeex.user.js
+          b3df3fa02b7d1f1369e963eb8589e4e7435d36987a9329fcc8cffbf6e6658576  docs/releases/2027-01-02.md
+          SUMS
+          while read -r digest file; do
+            mkdir -p "$(dirname "$file")"
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/$file?ref=$SOURCE" > "$file"
+          done < SHA256SUMS
+          sha256sum --check SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = bilibili-v1.10.4
+          gh release create 2027-01-02 --target "$SOURCE" --latest --title '2027-01-02' \
+            --notes-file docs/releases/2027-01-02.md huya/huyaex.user.js \
+            simplified/douyuEx_simplified.user.js bilibili/bilibiliex.user.js x/xex.user.js youtube/youtubeex.user.js
